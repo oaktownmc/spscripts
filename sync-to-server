@@ -42,9 +42,9 @@ wget -O "$TEMP_D/fastdl.zip" "$FASTDL_DOWNLOAD"
 #cp fastdl.zip "$TEMP_D"
 unzip -d "$FASTDL_D" "$TEMP_D/fastdl.zip"
 
-# recreate fastdl dir
-[[ -d $MODNAME/custom/fastdl ]] && rm -rf "$MODNAME/custom/fastdl"
-mkdir -p "$MODNAME/custom/fastdl"
+## recreate fastdl dir
+#[[ -d $MODNAME/custom/fastdl ]] && rm -rf "$MODNAME/custom/fastdl"
+#mkdir -p "$MODNAME/custom/fastdl"
 
 for file in $FASTDL_D/**/*; do
     if [[ -d $file ]]; then
@@ -61,8 +61,8 @@ for file in $FASTDL_D/**/*; do
         bzip2 -df "$file"
     fi
 
-    mkdir -p "$MODNAME/custom/fastdl/$reldir"
-    mv "$FASTDL_D/$relpath" "$MODNAME/custom/fastdl/$relpath"
+    mkdir -p "$MODNAME/$reldir"
+    mv "$FASTDL_D/$relpath" "$MODNAME/$relpath"
 done
 
 rm -rf "$TEMP_D"
