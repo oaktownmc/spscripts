@@ -41,6 +41,15 @@ public void OnClientPutInServer(int client) {
     SDKHook(client, SDKHook_OnTakeDamage, OnTakeDamage);
 }
 
+public void FullHeal(int client) {
+    int health = GetEntProp(client, Prop_Data, "m_iHealth");
+    int maxHealth = GetEntProp(client, Prop_Data, "m_iMaxHealth");
+
+    if (health < maxHealth) {
+        SetEntProp(client, Prop_Data, "m_iHealth", maxHealth);
+    }
+}
+
 public Action Event_ResetHealthy(Event event, const char[] name, bool dontBroadcast) {
     int userid = event.GetInt("userid");
     int client = GetClientOfUserId(userid);
@@ -54,10 +63,7 @@ public Action Event_Hurt(Event event, const char[] name, bool dontBroadcast) {
     int client = GetClientOfUserId(userid);
     if (!g_Healthies[client]) return Plugin_Continue;
 
-    int health = event.GetInt("health");
-    int maxHealth = GetEntProp(client, Prop_Data, "m_iMaxHealth");
-
-    SetEntProp(client, Prop_Data, "m_iHealth", maxHealth);
+    FullHeal(client);
     return Plugin_Continue;
 }
 
@@ -91,6 +97,7 @@ public Action Command_Healthy(int client, int args)
     {
         ReplyToCommand(client, "[SM] You are now in healthy mode!");
         g_Healthies[client] = true;
+        FullHeal(client);
     }
     else
     {
