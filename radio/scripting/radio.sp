@@ -12,8 +12,10 @@
 #pragma newdecls required
 #pragma semicolon 1
 
+#define RADIO_KVNODE "Radio" // the name of the root node in the config file
 #define RADIO_CFG "addons/sourcemod/configs/radio.cfg" // where the config is located
 #define RADIO_DISPLAYLENGTH 256 // the max length of a display name
+#define RADIO_PATHLENGTH PLATFORM_MAX_PATH // the max length of a path
 
 public Plugin myinfo = {
     name = "Radio",
@@ -27,66 +29,131 @@ enum RadioResult {
     Radio_Success = 0,
     Radio_FileNotFound = 1,
     Radio_NotPlaying = 2,
-    Radio_InvalidHandle = 3
+    Radio_InvalidHandle = 3,
+    Radio_ConfigEntryMissing = 4,
 };
 
 bool g_IsPlaying = false;
 char g_CurrentMusic[PLATFORM_MAX_PATH];
-//Handle g_MusicTimer;
-//float g_MusicStart;
 
 public void OnPluginStart() {
     LoadTranslations("common.phrases");
 
-    RegAdminCmd("sm_radio", Command_Radio, ADMFLAG_GENERIC, "sm_radio <music> - play a song");
+    RegAdminCmd("sm_radio", Command_Radio, ADMFLAG_GENERIC, "sm_radio <music> - play a song.");
     RegAdminCmd("sm_stopradio", Command_StopRadio, ADMFLAG_GENERIC, "sm_stopradio - stop the currently playing song.");
     RegConsoleCmd("sm_radiofix", Command_RadioFix, "sm_radiofix - fix the song if it stops.");
 }
 
-float GetSongLength(const char[] filename)
+/**
+ * Check if a key exists in a KeyValues
+ *
+ * @param kv    The KeyValues structure to check.
+ * @param key   The key to check.
+ * @return      Whether the key exists.
+ */
+bool KvKeyExists(KeyValues kv, const char[] key) {
+    if (!kv.JumpToKey(key)) {
+        return false;
+    }
+    kv.GoBack();
+    return true;
+}
+
+/**
+ * Get a song's path from the config file.
+ *
+ * @param name          The name of the song.
+ * @param displayname   A buffer to put the path into.
+ * @return              Whether the search succeeded.
+ */
+bool GetSongPath(const char[] name, char[] path)
 {
-    KeyValues kv = new KeyValues("Radio");
+    KeyValues kv = new KeyValues(RADIO_KVNODE);
     kv.ImportFromFile(RADIO_CFG);
 
-    if (!kv.JumpToKey(filename))
+    if (!kv.JumpToKey(name))
+    {
+        delete kv;
+        return false;
+    }
+
+    if (!KvKeyExists(kv, "path")) {
+        delete kv;
+        return false;
+    }
+
+    kv.GetString("path", path, RADIO_PATHLENGTH);
+
+    delete kv;
+    return true;
+}
+
+/**
+ * Get a song's length from the config file.
+ *
+ * @param name          The name of the song.
+ * @return              The length of the song. (-1.0 = search failed)
+ */
+float GetSongLength(const char[] name)
+{
+    KeyValues kv = new KeyValues(RADIO_KVNODE);
+    kv.ImportFromFile(RADIO_CFG);
+
+    if (!kv.JumpToKey(name))
     {
         delete kv;
         return -1.0;
     }
 
     float length = kv.GetFloat("length", -1.0);
-    delete kv;
 
+    delete kv;
     return length;
 }
 
-bool GetSongDisplayName(const char[] filename, char[] name)
+/**
+ * Get a song's display name from the config file.
+ *
+ * @param name          The name of the song.
+ * @param displayname   A buffer to put the display name into.
+ * @return              Whether the search succeeded.
+ */
+bool GetSongDisplayName(const char[] name, char[] displayname)
 {
-    KeyValues kv = new KeyValues("Radio");
+    KeyValues kv = new KeyValues(RADIO_KVNODE);
     kv.ImportFromFile(RADIO_CFG);
 
-    if (!kv.JumpToKey(filename))
+    if (!kv.JumpToKey(name))
     {
         delete kv;
         return false;
     }
 
-    kv.GetString("displayname", name, RADIO_DISPLAYLENGTH);
-    delete kv;
+    if (!KvKeyExists(kv, "displayname")) {
+        delete kv;
+        return false;
+    }
 
+    kv.GetString("displayname", displayname, RADIO_DISPLAYLENGTH);
+
+    delete kv;
     return true;
 }
 
+
 RadioResult Radio_Play(const char MusicName[PLATFORM_MAX_PATH]) {
+    char SoundPath[RADIO_PATHLENGTH];
+    if (!GetSongPath(MusicName, SoundPath)) {
+        return Radio_ConfigEntryMissing;
+    }
+
     char AbsPath[PLATFORM_MAX_PATH];
-    Format(AbsPath, sizeof(AbsPath), "sound/music/%s.wav", MusicName);
+    Format(AbsPath, sizeof(AbsPath), "sound/%s", SoundPath);
 
     if (!FileExists(AbsPath, true)) {
         return Radio_FileNotFound;
     }
 
-    char SoundPath[PLATFORM_MAX_PATH];
-    Format(SoundPath, sizeof(SoundPath), "music/%s.wav", MusicName);
 
     Radio_Stop();
     PrecacheScriptSound(SoundPath);
@@ -118,15 +185,17 @@ RadioResult Radio_Fix(int client) {
         return Radio_NotPlaying;
     }
 
+    char SoundPath[RADIO_PATHLENGTH];
+    if (!GetSongPath(g_CurrentMusic, SoundPath)) {
+        return Radio_ConfigEntryMissing;
+    }
+
     char AbsPath[PLATFORM_MAX_PATH];
-    Format(AbsPath, sizeof(AbsPath), "sound/music/%s.wav", g_CurrentMusic);
+    Format(AbsPath, sizeof(AbsPath), "sound/%s", SoundPath);
 
     if (!FileExists(AbsPath, true)) {
         return Radio_FileNotFound;
     }
-
-    char SoundPath[PLATFORM_MAX_PATH];
-    Format(SoundPath, sizeof(SoundPath), "music/%s.wav", g_CurrentMusic);
 
     StopSound(client, SNDCHAN_AUTO, g_CurrentMusic);
 
@@ -177,6 +246,9 @@ public Action Command_Radio(int client, int argc) {
         case Radio_FileNotFound: {
             ReplyToCommand(client, "[SM] File not found: '%s'", MusicName);
         }
+        case Radio_ConfigEntryMissing: {
+            ReplyToCommand(client, "[SM] Config entry missing for '%s'", MusicName);
+        }
     }
 
     return Plugin_Handled;
@@ -211,6 +283,9 @@ public Action Command_RadioFix(int client, int argc) {
         }
         case Radio_InvalidHandle: {
             ReplyToCommand(client, "[SM] Invalid handle encountered while trying to restore radio.");
+        }
+        case Radio_ConfigEntryMissing: {
+            ReplyToCommand(client, "[SM] Config entry missing for '%s'", g_CurrentMusic);
         }
     }
     return Plugin_Handled;
